@@ -357,7 +357,7 @@ class MPS:
             for k in range((len(self.tensor))-1):
                 local_update(self,other,k)
                 other.move_right(10**6, 0)
-            for k in range(N-1, 0, -1):
+            for k in range((len(self.tensor))-1, 0, -1):
                 local_update(self, other, k)
                 other.move_left(10**6, 0)
             print(sweep, sq_dist(other, self))
@@ -366,18 +366,6 @@ class MPS:
         print(a-b)
         return other
 
-N = 50
-d = 2
-D = 100
-D_max = 8
-tol = 1e-12
-
-
-psi = MPS.random(N,d,D, 121)
-psi.normalize()
-print(psi.norm())
-
-psi.compress_variational(12, 15)
 
 
 
