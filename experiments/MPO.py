@@ -89,10 +89,115 @@ def mpo_to_mtx(mpo):
         for i in range(5): 
             P += np.kron(L[i],O[i])
         return P
+    
+def MPO_MPS(mpo,A):
+    L = list()
+    for i in range(len(mpo)):
+        d = A[i].shape[1]
+        slices = []
+        for s in range(d):
+            M = 0
+            for sp in range(d):
+                M = M + np.kron(mpo[i][:,s,sp,:], A[i][:,sp,:])
+            slices.append(M)
+        B = np.stack(slices,axis=1)
+        L.append(B)
+    return L
 
+def left_MPO_env(mpo, bra, ket, cut):
+    C = np.ones((1, 1, 1))
+    for k in range(cut):
+        B, K = bra[k], ket[k]
+        O = mpo[k]
+        C_new = np.zeros((B.shape[2], O.shape[3], K.shape[2]), dtype=complex)
+        for w_l in range(O.shape[0]):
+            for w_r in range(O.shape[3]):
+                for s in range(O.shape[1]):
+                    for sp in range(O.shape[2]):
+                        if O[w_l,s,sp,w_r] != 0:
+                            C_new[:,w_r,:] +=  O[w_l,s,sp,w_r] * (B[:,s,:].conj().T @ C[:,w_l,:] @ K[:,sp,:]) 
+        C = C_new
+    return C
 
+# Check on MPO_MPS multiplication with retro
+# new = MPO_MPS(mpo, A)
+# print([T.shape for T in new])                        # bonds multiplied: 5·D
+# print(np.allclose(retro(new), mpo_to_mtx(mpo) @ retro(A)))
 
+# Check on the mpo with build_hamiltonian
 # mpo = heisenberg_mpo(7,1,1,0)
 # mtx = mpo_to_mtx(mpo)
 # A = np.allclose(mtx, build_hamiltonian(7))
 # print(A)
+
+# Check the left MPO env contraction
+# N = 12
+# H = build_hamiltonian(N)
+# E, V = np.linalg.eigh(H)
+# psi0 = V[:,0]
+# gs = MPS.from_vector(psi0, N, 6, 64, 1e-14)
+
+# mpo = heisenberg_mpo(N, 1.0, 1.0, 0.0)
+# c = np.isclose(left_MPO_env(mpo,gs.tensor,gs.tensor,len(mpo)),E[0])
+# if c == True:
+#     print("Yes")
+# else:
+#     print("Error")
+
+U = (B[:,s,:].conj().T @ C[0,:,:] @ K[:,sp,:])
+V = (B[:,s,:].conj().T @ C[:,0,:] @ K[:,sp,:])
+W = (B[:,s,:].conj().T @ C[:,:,0] @ K[:,sp,:])
+
+print(U.shape, V.shape, W.shape)
+
+# Using EINSUM for the right env
+psi = MPS.random(12,2,4)
+A = psi.copy()
+A = A.tensor
+C = np.ones((1, 1, 1))
+for i in range(len(mpo)):
+    BB = A[i]
+    K = A[i]
+    O = mpo[i]          # just site i's tensor
+    C = np.einsum('asb,awc,wstv,ctd->bvd', BB.conj(), C, O, K, optimize=True)
+value1 = C[0, 0, 0]
+
+B = psi.copy()
+B = B.tensor
+
+for _ in range(12):
+    print(np.allclose(A[_],B[_]))
+
+C = np.ones((1, 1, 1))
+for i in reversed(range(len(mpo))):
+    BB = B[i]
+    K = B[i]
+    O = mpo[i]          # just site i's tensor
+    C = np.einsum('asb,bvd,wstv,ctd->awc', BB.conj(), C, O, K, optimize=True)
+value2 = C[0, 0, 0]
+
+print(np.isclose(value1,value2))
+
+
+def MPO_env_left(mpo,bra,ket,cut):
+    C = np.ones((1, 1, 1))
+    for i in range(cut):
+        C = np.einsum('asb,awc,wstv,ctd->bvd', bra[i].conj(), C, mpo[i], ket[i], optimize=True)
+    return C
+ 
+def MPO_env_right(mpo,bra,ket,cut):
+    C = np.ones((1, 1, 1))
+    for i in range(len(mpo)-1,cut,-1):
+        C = np.einsum('asb,bvd,wstv,ctd->awc', bra[i].conj(), C, mpo[i], ket[i], optimize=True)
+    return C
+
+
+for _ in range(12):
+    print(np.allclose(A[_] == B[_]))
+
+
+
+
+
+
+
