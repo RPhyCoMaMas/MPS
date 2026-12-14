@@ -7,9 +7,6 @@ Created on Mon Dec  7 22:05:38 2026
 
 import numpy as np
 
-
-
-
 J = 1.0
 h = 0.5
 Jz = 2.0
@@ -119,6 +116,24 @@ def left_MPO_env(mpo, bra, ket, cut):
         C = C_new
     return C
 
+def MPO_env_left(mpo,bra,ket,cut):
+    C = np.ones((1, 1, 1))
+    for i in range(cut):
+        C = np.einsum('asb,awc,wstv,ctd->bvd', bra[i].conj(), C, mpo[i], ket[i], optimize=True)
+    return C
+ 
+def MPO_env_right(mpo,bra,ket,cut):
+    C = np.ones((1, 1, 1))
+    for i in range(len(mpo)-1,cut,-1):
+        C = np.einsum('asb,bvd,wstv,ctd->awc', bra[i].conj(), C, mpo[i], ket[i], optimize=True)
+    return C
+
+
+for _ in range(12):
+    print(np.allclose(A[_] == B[_]))
+
+
+
 # Check on MPO_MPS multiplication with retro
 # new = MPO_MPS(mpo, A)
 # print([T.shape for T in new])                        # bonds multiplied: 5·D
@@ -179,25 +194,75 @@ value2 = C[0, 0, 0]
 print(np.isclose(value1,value2))
 
 
-def MPO_env_left(mpo,bra,ket,cut):
-    C = np.ones((1, 1, 1))
-    for i in range(cut):
-        C = np.einsum('asb,awc,wstv,ctd->bvd', bra[i].conj(), C, mpo[i], ket[i], optimize=True)
-    return C
- 
-def MPO_env_right(mpo,bra,ket,cut):
-    C = np.ones((1, 1, 1))
-    for i in range(len(mpo)-1,cut,-1):
-        C = np.einsum('asb,bvd,wstv,ctd->awc', bra[i].conj(), C, mpo[i], ket[i], optimize=True)
-    return C
+
+N = 12
+k = 2
+H = build_hamiltonian(N)
+E, V = np.linalg.eigh(H)
+gs = MPS.from_vector(V[:,0],12,6,64,1e-14)
+
+gs.canonicalize(k)
+mpo = heisenberg_mpo(N, 1.0, 1.0, 0.0)
+L = MPO_env_left(mpo, gs.tensor, gs.tensor, k)
+R = MPO_env_right(mpo, gs.tensor, gs.tensor, k)
+
+H_eff = np.einsum('awc,wstv,bvd->asbctd', L,mpo[k],R) 
+
+n = gs.tensor[k].size
+Hm = H_eff.reshape(n,n)
+v = gs.tensor[k].reshape(-1)
+
+print(v @ Hm @ v)
+print(np.allclose(Hm @ v, E[0] *v))
+print(np.linalg.eigvalsh(Hm)[0],E[0])
 
 
-for _ in range(12):
-    print(np.allclose(A[_] == B[_]))
 
+psi = MPS.random(12,2,16)
+mpo = heisenberg_mpo(N, 1.0, 1.0, 0.0)
+k = E0
 
-
-
-
-
+n_sweeps = 10
+for sweep in range(n_sweeps):  
+    for k in range(len(psi.tensor)): 
+        if k == 0:
+            psi.canonicalize(0)
+        else:
+            psi.move_right(10**6, 0)       
+        L = MPO_env_left(mpo, psi.tensor, psi.tensor, k)
+        R = MPO_env_right(mpo, psi.tensor, psi.tensor, k)
+        
+        H_eff = np.einsum('awc,wstv,bvd->asbctd', L,mpo[k],R) 
+        
+        n = psi.tensor[k].size
+        Hm = H_eff.reshape(n,n)
+        v = psi.tensor[k].reshape(-1)
+        vals, vecs = np.linalg.eigh(Hm)
+        E0 = vals[0]
+        a,b,c = psi.tensor[k].shape
+        v0 = vecs[:,0].reshape(a,b,c)
+        psi.tensor[k] = v0
+        # print(k, E0)
+    
+    for k in range(len(psi.tensor)-1,0,-1): 
+        if k < len(psi.tensor)-1:
+            psi.move_left(10**6, 0)       
+        L = MPO_env_left(mpo, psi.tensor, psi.tensor, k)
+        R = MPO_env_right(mpo, psi.tensor, psi.tensor, k)
+        
+        H_eff = np.einsum('awc,wstv,bvd->asbctd', L,mpo[k],R) 
+        
+        n = psi.tensor[k].size
+        Hm = H_eff.reshape(n,n)
+        v = psi.tensor[k].reshape(-1)
+        vals, vecs = np.linalg.eigh(Hm)
+        E0 = vals[0]
+        a,b,c = psi.tensor[k].shape
+        v0 = vecs[:,0].reshape(a,b,c)
+        psi.tensor[k] = v0
+        # print(k, E0)
+    print(sweep,E0)
+    
+    
+    
 

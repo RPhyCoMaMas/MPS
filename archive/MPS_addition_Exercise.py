@@ -14,6 +14,10 @@ Sm = np.array([[0.0,0.0],[1.0, 0.0]])
 
 
 def build_hamiltonian(N):
+    Id = np.eye(2)
+    Sz = 1/2*np.array([[1.0,0.0],[0.0,-1.0]])
+    Sp = np.array([[0.0,1.0],[0.0,0.0]])
+    Sm = np.array([[0.0,0.0],[1.0, 0.0]])
     H = np.zeros((2**N,2**N))
     h = np.kron(Sz, Sz) + 0.5 * (np.kron(Sp, Sm) + np.kron(Sm, Sp))
 
