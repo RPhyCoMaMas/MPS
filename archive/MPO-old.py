@@ -6,6 +6,7 @@ Created on Mon Dec  7 22:05:38 2026
 """
 
 import numpy as np
+from mps import MPS
 
 J = 1.0
 h = 0.5
@@ -128,6 +129,37 @@ def MPO_env_right(mpo,bra,ket,cut):
         C = np.einsum('asb,bvd,wstv,ctd->awc', bra[i].conj(), C, mpo[i], ket[i], optimize=True)
     return C
 
+def optimize_site(psi, mpo, k):
+    if psi.center !=k:
+        raise ValueError("The center must be at site k.")
+    L = MPO_env_left(mpo, psi.tensor, psi.tensor, k)
+    R = MPO_env_right(mpo, psi.tensor, psi.tensor, k)
+    H_eff = np.einsum('awc,wstv,bvd->asbctd', L,mpo[k],R) 
+    n = psi.tensor[k].size
+    vals, vecs = np.linalg.eigh(H_eff.reshape(n,n))
+    psi.tensor[k] = vecs[:,0].reshape(psi.tensor[k].shape)    
+    return vals[0]
+
+def DMRG(mpo, d, D, n_sweeps, seed=None):
+    N = len(mpo)
+    psi = MPS.random(N, d, D, seed)
+    psi.canonicalize(0)
+    Energies = []
+    
+    for sweep in range(n_sweeps):
+        for k in range(N):
+            if k > 0:
+                psi.move_right(10**6,0)
+            E = optimize_site(psi, mpo, k)
+            
+        for k in range(N-2,-1,-1):
+            psi.move_left(10**6, 0)   
+            E = optimize_site(psi, mpo, k)
+        
+        Energies.append(E)
+        
+    return psi, Energies      
+
 
 for _ in range(12):
     print(np.allclose(A[_] == B[_]))
@@ -220,8 +252,15 @@ print(np.linalg.eigvalsh(Hm)[0],E[0])
 
 psi = MPS.random(12,2,16)
 mpo = heisenberg_mpo(N, 1.0, 1.0, 0.0)
-k = E0
+k = 0
 
+psi, energies = DMRG(heisenberg_mpo(12, 1.0, 1.0, 0.0), 2, 16, 4, seed=1)
+print(energies)        # should settle at -5.1420905740
+
+for N in [12, 20, 30, 50]:
+    psi, energies = DMRG(heisenberg_mpo(N, 1.0, 1.0, 0.0), 2, 16, 4, seed=1)
+    print(N, energies[-1], energies[-1] / N)
+         
 n_sweeps = 10
 for sweep in range(n_sweeps):  
     for k in range(len(psi.tensor)): 
@@ -263,6 +302,7 @@ for sweep in range(n_sweeps):
         # print(k, E0)
     print(sweep,E0)
     
-    
+
+
     
 
